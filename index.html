@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexus Exam Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+<style>
+:root{--paper:#fbf8fc;--ink:#2d2342;--rose:#f4b8c8;--sky:#b9dcea;--leaf:#cfe6bd;--alta:#a3264e;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:1.1rem/1.6 Newsreader,Georgia,serif;background:radial-gradient(circle at 8% 10%,#f4b8c877,transparent 38%),radial-gradient(circle at 92% 30%,#b9dcea88,transparent 40%),radial-gradient(circle at 40% 100%,#cfe6bd88,transparent 45%),var(--paper);background-attachment:fixed}
+main{max-width:760px;margin:auto;padding:24px 16px 80px;perspective:1000px}
+h1{font-size:clamp(2.6rem,10vw,5rem);line-height:1;margin:.2em 0;animation:rise .9s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(30px) rotateX(35deg)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.card{background:#fffc;border:1px solid #2d234233;border-radius:4px 24px 4px 24px;padding:22px;margin:18px 0;box-shadow:0 14px 30px -18px #4b2e6666;transition:transform .2s}
+.meta,#timer{font-family:'DM Mono',monospace;font-size:.85rem}
+button,input{font:inherit;padding:10px 18px;border:1px solid var(--ink);border-radius:30px;max-width:100%}
+input{background:#fff;margin:4px 0}
+button{background:var(--ink);color:#fff;cursor:pointer}
+:focus-visible,label:focus-within{outline:3px solid var(--alta);outline-offset:2px}
+label{display:block;border:1px solid #2d234233;border-radius:12px;padding:10px 14px;margin:8px 0;cursor:pointer}
+label:has(:checked){background:var(--leaf)}
+label input{margin-right:10px}
+#bar{position:sticky;top:0;z-index:2;background:var(--paper);padding:10px 0;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#timer{font-size:1.3rem;border-radius:30px;padding:6px 18px;background:#fff;box-shadow:0 0 18px var(--rose)}
+#beads{display:flex;flex-wrap:wrap;gap:5px}
+#beads i{width:11px;height:11px;border-radius:50%;border:1px solid var(--alta)}
+#beads i.on{background:var(--alta)}
+.exam{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+pre{white-space:pre-wrap;font:inherit}
+</style></head><body><main id="app"></main>
+<script>
+const API='https://script.google.com/macros/s/AKfycbyKj5czl-Y60Xz0NN3as9y5OXtyKT811W2-ovvJoR-kmKguVPEKVvRxcEPlmn7jpVnnAQ/exec';
+const LIMIT=90*60*1000, KEY='nexusAttempt';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nice=d=>d?new Date(d+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'';
+let A=null, user={}, sending=false;
+try{A=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const save=()=>A&&localStorage.setItem(KEY,JSON.stringify(A));
+const left=()=>A.start+LIMIT-(Date.now()+A.offset);
+
+async function api(action,data={}){
+  const r=await fetch(API,{method:'POST',body:JSON.stringify({action,...user,...data})});
+  const j=await r.json();
+  if(j.error) throw Error(j.error);
+  return j;
+}
+const show=h=>{$('#app').innerHTML=h;scrollTo(0,0)};
+const say=m=>{const e=$('#msg');if(e)e.textContent=m};
+
+async function home(note=''){
+  show(`<p class="meta">Draw it in your mind, keep the rhythm, answer one beat at a time.</p>
+  <h1>START TODAY'S EXAM</h1><h2 id="date"></h2>
+  <div class="card"><p><input id="email" type="email" placeholder="Your email" aria-label="Your email">
+  <input id="code" type="password" placeholder="Tutor code (tutor only)" aria-label="Tutor code"></p>
+  <button id="go">Enter the studio</button><p id="msg" role="status">${note}</p></div>`);
+  $('#go').onclick=enter;
+  try{const i=await api('info');$('#date').textContent=i.date?nice(i.date)+(i.passed?', completed':''):'No paper yet'}
+  catch(e){say(e.message)}
+}
+async function enter(){
+  user={email:$('#email').value.trim(),code:$('#code').value};
+  say('Checking…');
+  try{
+    const r=await api('login');
+    if(r.role==='tutor') return tutor(r);
+    if(!r.date) return say('Your tutor has not uploaded a paper yet.');
+    if(r.passed) return say('Today’s exam is complete. Well done.');
+    show(`<h1>${nice(r.date)}</h1><div class="card"><p>You have 90 minutes. The timer keeps running even if you close this page. You need 75% to pass.</p>
+    <button id="begin">Start or resume exam</button><p id="msg"></p></div>`);
+    $('#begin').onclick=async()=>{try{
+      const s=await api('start');
+      A={email:user.email,start:s.start,offset:s.now-Date.now(),q:s.questions,answers:[]};
+      save();exam();
+    }catch(e){say(e.message)}};
+  }catch(e){say(e.message)}
+}
+
+const pics=q=>q.images.filter(s=>s.startsWith('data:image/')).map(s=>`<img src="${esc(s)}" alt="Diagram for question ${q.num}" style="max-width:100%" draggable="false">`).join('');
+function exam(){
+  user={email:A.email};
+  show(`<div id="bar"><div id="beads" aria-label="Answered questions"></div><div id="timer" role="timer"></div></div>
+  <div class="exam">${A.q.map((q,n)=>`<fieldset class="card"><legend class="meta">${esc(q.chapter)}</legend>
+  <p style="white-space:pre-wrap"><b>Q${q.num}.</b> ${esc(q.q)}</p>${pics(q)}${q.options.map((o,i)=>`<label><input type="radio" name="q${n}" value="${'ABCD'[i]}" ${A.answers[n]==='ABCD'[i]?'checked':''}>${'ABCD'[i]}) ${esc(o)}</label>`).join('')}</fieldset>`).join('')}</div>
+  <button id="done">Submit exam</button><p id="msg" role="status"></p>`);
+  $('.exam').onchange=e=>{A.answers[+e.target.name.slice(1)]=e.target.value;save();beads()};
+  $('#done').onclick=e=>{
+    if(A.locked||e.target.dataset.sure) return submit();
+    e.target.dataset.sure=1;e.target.textContent='Tap again to submit for good';
+  };
+  beads();tick();
+}
+const beads=()=>$('#beads').innerHTML=A.q.map((_,n)=>`<i class="${A.answers[n]?'on':''}"></i>`).join('');
+function tick(){
+  if(!A||!$('#timer')) return;
+  const s=Math.max(0,Math.ceil(left()/1000));
+  $('#timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+  if(!s&&!A.locked) submit();
+  if(A.locked) document.querySelectorAll('.exam input').forEach(i=>i.disabled=true);
+}
+async function submit(){
+  if(sending||!A) return;
+  sending=true;A.locked=true;save();tick();say('Answers locked. Sending…');
+  try{
+    const r=await api('submit',{start:A.start,answers:A.answers});
+    localStorage.removeItem(KEY);A=null;
+    if(r.stale) home('That attempt has already ended.');
+    else if(r.pass) show(`<h1>You passed!</h1><div class="card"><p>You scored ${r.score} out of ${r.total} marks. Your report and the question paper with solutions are in your email.</p></div>`);
+    else show(`<div class="card"><h2>Your score is below 75%. Please try again.</h2><button onclick="home()">Try again</button></div>`);
+  }catch(e){say('Answers are saved and locked. Retrying when you’re online. '+e.message)}
+  sending=false;
+}
+setInterval(tick,500);
+setInterval(()=>{save();if(A&&A.locked)submit()},10000);
+addEventListener('online',()=>A&&A.locked&&submit());
+addEventListener('storage',e=>{if(e.key===KEY){A=JSON.parse(e.newValue);A?exam():home()}});
+
+['copy','cut','paste','contextmenu','dragstart','selectstart'].forEach(t=>document.addEventListener(t,e=>{if($('.exam'))e.preventDefault()}));
+addEventListener('keydown',e=>{if($('.exam')&&(e.ctrlKey||e.metaKey)&&'cxvapsu'.includes(e.key.toLowerCase()))e.preventDefault()});
+if(matchMedia('(pointer:fine) and (prefers-reduced-motion:no-preference)').matches){
+  document.addEventListener('mousemove',e=>document.querySelectorAll('div.card').forEach(c=>{
+    const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+    c.style.transform=Math.abs(x)<.5&&Math.abs(y)<.5?`rotateY(${x*4}deg) rotateX(${-y*4}deg)`:'';
+  }));
+}
+
+function tutor(r){
+  show(`<h1>Tutor desk</h1><div class="card"><p class="meta">${r.date?`Paper ${nice(r.date)}: ${r.passed?'passed '+new Date(r.passed).toLocaleString():'not passed yet'}. Failed attempts: ${r.fails}`:'No paper uploaded yet'}</p>
+  <p><b>UPLOAD PDF / WORD</b></p><input id="file" type="file" accept=".pdf,.docx"><p id="msg" role="status"></p><div id="preview"></div></div>`);
+  $('#file').onchange=async e=>{
+    $('#preview').innerHTML='';
+    try{
+      const f=e.target.files[0], p=parse(await readText(f),/pdf$/i.test(f.name));
+      say(`Read ${p.questions.length} questions. Check the choices, answers and diagrams, then save.`);
+      $('#preview').innerHTML=(p.skipped.length?`<p><b>Left out, choices could not be made: Q${p.skipped.join(', Q')}</b></p>`:'')
+        +(/pdf$/i.test(f.name)?'<p><b>Diagrams are not read from PDFs. Upload the Word file if the paper has any.</b></p>':'')
+        +p.questions.map((q,k)=>`<p style="white-space:pre-wrap"><b>Q${q.num}</b> (${q.marks} marks) ${esc(q.q)}</p>${pics(q)}`
+          +q.options.map((o,i)=>`<div>${'ABCD'[i]}) <input class="opt" data-q="${k}" data-i="${i}" value="${esc(o)}" style="width:80%">${q.answer==='ABCD'[i]?' ✓':''}</div>`).join('')).join('')
+        +`<p><label>Exam date <input id="day" type="date" value="${p.date}"></label></p><button id="keep">Save paper</button>`;
+      $('#keep').onclick=async()=>{try{document.querySelectorAll('.opt').forEach(x=>p.questions[x.dataset.q].options[x.dataset.i]=x.value);p.date=$('#day').value;if(!p.date) return say('Choose the exam date first.');const data=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(f)});
+        await api('upload',{paper:p,file:{name:f.name,type:f.type,data}});say('Paper saved.');$('#keep').remove()}catch(x){say(x.message)}};
+    }catch(x){say(x.message)}
+  };
+}
+async function readText(f){
+  const buf=await f.arrayBuffer();
+  if(/\.docx$/i.test(f.name)) return toLines((await mammoth.convertToHtml({arrayBuffer:buf})).value);
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf=await pdfjsLib.getDocument({data:buf,isEvalSupported:false}).promise;
+  let t='';
+  for(let i=1;i<=pdf.numPages;i++){
+    const c=await (await pdf.getPage(i)).getTextContent();
+    t+=c.items.map(x=>x.str+(x.hasEOL?'\n':'')).join('')+'\n';
+  }
+  return t.split('\n').map(s=>({text:s.trim(),images:[]}));
+}
+function toLines(html){
+  const box=new DOMParser().parseFromString(html,'text/html').body;
+  box.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+  box.querySelectorAll('sup').forEach(s=>s.replaceWith('^'+s.textContent));
+  return [...box.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li')].flatMap(el=>{
+    const images=[...el.querySelectorAll('img')].map(i=>i.src);
+    return el.textContent.split('\n').map((t,i)=>({text:t.trim(),cont:i>0,images:i?[]:images}));
+  });
+}
+function makeChoices(final,question,num){
+  const letter=final.match(/option\s*\(?([a-d])\b/i);
+  let at=letter?'abcd'.indexOf(letter[1].toLowerCase()):num%4;
+  if(/^\s*assertion/i.test(question)) return letter&&{at,options:['Both are true, and the Reason explains the Assertion','Both are true, but the Reason does not explain the Assertion','The Assertion is true but the Reason is false','The Assertion is false but the Reason is true']};
+  const ans=final.replace(/\s*\(option\s*[a-d]\)/ig,'').replace(/^approximately\s*/i,'').replace(/\.\s*$/,'');
+  if(!ans||/proved/i.test(ans)) return null;
+  const side=ans.match(/\b(inside|outside)\b/i);
+  if(side) return {at:side[1].toLowerCase()==='inside'?0:1,options:['Inside the triangle','Outside the triangle','On a side of the triangle','At a vertex of the triangle']};
+  const re=/(?<![\^\w.])\d+(\.\d+)?/g, count=(ans.match(re)||[]).length;
+  if(!count) return null;
+  const step=(v,d)=>d?Math.max(v*.1,10**-d):Math.max(1,Math.round(v*.1));
+  const changes=[(v,d)=>v<1?1-v:v+step(v,d),(v,d)=>v<1?v/2:v-step(v,d),v=>v*2,v=>v/2,(v,d)=>v+2*step(v,d),v=>v+3,v=>v+4];
+  const wrong=[];
+  for(const change of changes){
+    let k=0;
+    const text=ans.replace(re,s=>{
+      if(++k<count&&ans.includes(':')) return s;
+      const d=(s.split('.')[1]||'').length, x=change(+s,d);
+      return x>0?x.toFixed(d):s;
+    });
+    if(text!==ans&&!wrong.includes(text)&&wrong.length<3) wrong.push(text);
+  }
+  if(wrong.length<3) return null;
+  wrong.splice(at,0,ans);
+  return {at,options:wrong};
+}
+function parse(lines,pdf){
+  let date='',section='',each=1,total=1,q=null;const all=[];
+  const plain=s=>s.toLowerCase().replace(/\(option.*?\)|[\s.]/g,'');
+  let inQ=false;
+  for(const {text,images,cont} of lines){
+    if(!cont) inQ=/^Q\s*\d/i.test(text);
+    let m;
+    if(m=text.match(/^SECTION\s+[A-Z]/i)){
+      section=m[0];q=null;
+      const k=text.match(/×\s*(\d+)\s*=\s*(\d+)/);each=k?+k[1]:1;total=k?+k[2]:0;
+    }else if(!q&&(m=text.match(/^Date\s*:\s*(.+)/i))){
+      const d=new Date(m[1]);
+      if(!isNaN(d)) date=[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+    }else if(m=text.match(/^Q\s*(\d+)\s*[.)]\s*(.*)/i)){
+      all.push(q={num:+m[1],q:m[2],chapter:section||'General',section,marks:each,total,options:[],answer:'',images:[...images],final:'',extra:''});
+    }else if(q){
+      const n=q.options.length, opt=/^\(?([a-d])[).]\s*(.*)/i;
+      if(!q.final&&n<4) q.images.push(...images);
+      if(m=text.match(/^Chapter\s*:\s*(.+)/i)) q.chapter=m[1];
+      else if(m=text.match(/^(?:Final\s+)?Answer\s*:\s*(.+)/i)) q.final+=(q.final?'; ':'')+m[1].replace(/\.\s*$/,'');
+      else if(!q.final&&n<4&&(m=text.match(opt))&&'abcd'.indexOf(m[1].toLowerCase())===n)
+        text.split(/\s+(?=\(?[b-d]\)\s)/i).forEach(part=>{const o=part.match(opt);if(o&&o[2])q.options.push(o[2])});
+      else if(!n&&text){
+        if((!q.final&&(cont&&inQ||/^Reason\s*:/i.test(text)))||/^\((i{1,3}|iv)\)\s*(Find|What|Calculate)/i.test(text)) q.q+='\n'+text;
+        else if(!q.final) q.extra+='\n'+text;
+      }
+    }
+  }
+  const questions=[],skipped=[],errors=[];
+  for(const x of all){
+    if(x.total&&all.filter(y=>y.section===x.section).length===1) x.marks=x.total;
+    let i=-1;
+    if(x.options.length){
+      x.q+=x.extra;
+      const letter=x.final.match(/option\s*\(?([a-d])\b/i)||x.final.match(/^\(?([a-d])\)?$/i);
+      i=letter?'abcd'.indexOf(letter[1].toLowerCase()):x.options.findIndex(o=>plain(o)===plain(x.final));
+      if(x.options.length!==4) errors.push(`Q${x.num} needs 4 choices`);
+      else if(i<0) errors.push(`Q${x.num}: write “(Option a/b/c/d)” after its Final Answer`);
+    }else{
+      if(pdf) throw Error('To make choices automatically, upload the Word file instead of the PDF.');
+      const made=makeChoices(x.final,x.q,x.num);
+      if(!made){skipped.push(x.num);continue}
+      x.options=made.options;i=made.at;
+      if(!/figure|diagram|shaded/i.test(x.q)) x.images=[];
+    }
+    questions.push({num:x.num,q:x.q,chapter:x.chapter,marks:x.marks,options:x.options,answer:'ABCD'[i],images:x.images});
+  }
+  if(errors.length) throw Error(errors.join('. '));
+  if(!questions.length) throw Error('No questions could be read. Check the Q1. and Final Answer: labels.');
+  return {date,questions,skipped};
+}
+A?exam():home();
+</script></body></html>
