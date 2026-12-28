@@ -128,8 +128,7 @@ if(matchMedia('(pointer:fine) and (prefers-reduced-motion:no-preference)').match
 }
 
 function tutor(r){
-    show(`<h1>Tutor desk</h1><div class="card"><p class="meta">${r.date?`Paper submitted for ${nice(r.date)}: ${r.passed?'passed '+new Date(r.passed).toLocaleString():'not passed yet'}. Failed attempts: ${r.fails}`:'No paper uploaded yet'}</p>
-  <p><b>UPLOAD PDF / WORD</b></p><input id="file" type="file" accept=".pdf,.docx"><p id="msg" role="status"></p><div id="preview"></div></div>`);
+   show(`<h1>Tutor desk</h1><div class="card"><p class="meta">${r.date?`Paper submitted for ${nice(r.date)}: ${r.passed?'passed '+new Date(r.passed).toLocaleString():'not passed yet'}. Failed attempts: ${r.fails}`:'No paper uploaded yet'}</p><p class="meta">${Date.now()-r.uploadedAt<3600000?'You can reupload until '+new Date(r.uploadedAt+3600000).toLocaleTimeString():''}</p> <p><b>UPLOAD PDF / WORD</b></p><input id="file" type="file" accept=".pdf,.docx"><p id="msg" role="status"></p><div id="preview"></div></div>`);
   $('#file').onchange=async e=>{
     $('#preview').innerHTML='';
     try{
