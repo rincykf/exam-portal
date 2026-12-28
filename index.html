@@ -128,7 +128,7 @@ if(matchMedia('(pointer:fine) and (prefers-reduced-motion:no-preference)').match
 }
 
 function tutor(r){
-  show(`<h1>Tutor desk</h1><div class="card"><p class="meta">${r.date?`Paper ${nice(r.date)}: ${r.passed?'passed '+new Date(r.passed).toLocaleString():'not passed yet'}. Failed attempts: ${r.fails}`:'No paper uploaded yet'}</p>
+    show(`<h1>Tutor desk</h1><div class="card"><p class="meta">${r.date?`Paper submitted for ${nice(r.date)}: ${r.passed?'passed '+new Date(r.passed).toLocaleString():'not passed yet'}. Failed attempts: ${r.fails}`:'No paper uploaded yet'}</p>
   <p><b>UPLOAD PDF / WORD</b></p><input id="file" type="file" accept=".pdf,.docx"><p id="msg" role="status"></p><div id="preview"></div></div>`);
   $('#file').onchange=async e=>{
     $('#preview').innerHTML='';
@@ -141,7 +141,7 @@ function tutor(r){
           +q.options.map((o,i)=>`<div>${'ABCD'[i]}) <input class="opt" data-q="${k}" data-i="${i}" value="${esc(o)}" style="width:80%">${q.answer==='ABCD'[i]?' ✓':''}</div>`).join('')).join('')
         +`<p><label>Exam date <input id="day" type="date" value="${p.date}"></label></p><button id="keep">Save paper</button>`;
       $('#keep').onclick=async()=>{try{document.querySelectorAll('.opt').forEach(x=>p.questions[x.dataset.q].options[x.dataset.i]=x.value);p.date=$('#day').value;if(!p.date) return say('Choose the exam date first.');const data=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(f)});
-        await api('upload',{paper:p,file:{name:f.name,type:f.type,data}});say('Paper saved.');$('#keep').remove()}catch(x){say(x.message)}};
+               await api('upload',{paper:p,file:{name:f.name,type:f.type,data}});tutor(await api('login'))}catch(x){say(x.message)}};
     }catch(x){say(x.message)}
   };
 }
